@@ -2,7 +2,7 @@
   "name": "claude-code-vsc-statusline",
   "displayName": "Claude Code Statusline",
   "description": "Live rate limits, extra-usage, and reset timers for Claude Code — right in your VS Code status bar",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "publisher": "arielmoatti",
   "engines": {
     "vscode": "^1.85.0"
@@ -64,6 +64,7 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
+    "test": "npm run compile && node test/pace.test.js",
     "watch": "tsc -watch -p ./",
     "package": "npx @vscode/vsce package"
   },

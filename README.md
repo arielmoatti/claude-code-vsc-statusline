@@ -50,14 +50,16 @@
 
 החישוב הנאיבי מרגיע אתכם בבוקר בזמן ששום דבר לא השתנה - לא עבדתם ולא הרווחתם מכסה, רק עבר הזמן. אתם קמים, רואים כתום, וממשיכים באותו קצב ישר לתוך הקיר.
 
-לכן הקצב כאן נמדד **לשעת עבודה**, ולא לכל שעה שחלפה. התוסף רושם דגימה בכל רענון לקובץ קטן (`<tmp>/claude/statusline-usage-history.jsonl`), ומשחזר ממנו כמה שעות באמת עבדתם: מקטע נחשב עבודה רק אם המכסה השבועית זזה בו. פער שאף אחד לא דגם בו לא נספר כעבודה.
+לכן הקצב כאן נמדד **לשעת עבודה**, ולא לכל שעה שחלפה. התוסף רושם דגימה בכל רענון לקובץ קטן (`<tmp>/claude/statusline-usage-history.jsonl`) ומשחזר ממנו כמה שעות באמת עבדתם. פער שאף אחד לא דגם בו לא נספר כעבודה.
 
-שלושה פרטים שנובעים מזה:
+חמישה פרטים שנובעים מזה:
 
 <ul dir="rtl">
+<li><b>נקודת הזמן שבה המונה עולה אינה הרגע שבו העבודה קרתה.</b> הניצולת מדווחת באחוזים שלמים, כך שקפיצה במונה היא אירוע של עיגול. לזכות רק את מרווח הדגימה שנגמר על קפיצה זה למדוד <i>(מספר מדרגות ה-1%) × (מרווח הדגימה)</i> - גודל שהשעות האמיתיות שלכם לא נכנסות אליו בכלל, ושרק <i>קטן</i> ככל שדוגמים תכוף יותר. לכן קפיצה מזכה את הזמן שחלף <b>מהקפיצה הקודמת</b> וגושרת על הדגימות שביניהן. מונה 5 השעות הוא החיישן העדין פי כמה (כ-460 קפיצות בשבוע מול כ-60 של השבועי), אז תזוזה של כל אחד מהשניים מסמנת עבודה</li>
 <li><b>מה שמריץ headless נספר גם הוא.</b> <code>usage-poll.cjs</code> כותב לאותו קובץ, אחרת כל עבודה מהטרמינל או מגשר צ'אט הייתה נראית כשעות סרק והקצב היה יוצא רגוע מדי</li>
-<li><b>בתחילת השבוע ההערכה נשענת על השבוע הקודם</b> ומתחלפת בהדרגה לנתוני השבוע הנוכחי, כדי שהמספר לא יקפוץ בגלל מכנה של שעתיים</li>
-<li><b>ה-API יכול לתקן את המספר השבועי כלפי מטה באמצע חלון</b> (נצפה חי 01.09.2026, 6% ← 2% בזמן עבודה רצופה, עם <code>resets_at</code> ללא שינוי). לכן כל דגימה נושאת גם את מזהה החלון שלה, והשריפה נמדדת כשינוי נטו בתוך כל חלון - אחרת תיקון כזה היה נספר כשריפה ומנפח את הקצב לתמיד</li>
+<li><b>בתחילת השבוע ההערכה נשענת על השבוע הקודם</b> ומתחלפת בהדרגה לנתוני השבוע הנוכחי, כדי שהמספר לא יקפוץ בגלל מכנה של שעתיים. קצב נמדד רק מטווח שמכסה מחזור יום/לילה שלם, ונתח שעות העבודה מהשעון רק מטווח של שלושה ימים - הוא בדיוק קצב החיים, ויממה אחת עמוסה תטען שאתם עובדים 44% מהשבוע</li>
+<li><b>ה-API יכול לתקן את המספר השבועי כלפי מטה באמצע חלון</b> (נצפה חי 01.09.2026, 6% ← 2% בזמן עבודה רצופה, עם <code>resets_at</code> ללא שינוי). לכן כל דגימה נושאת גם את מזהה החלון שלה, והשריפה נמדדת כשינוי נטו בתוך כל חלון - אחרת תיקון כזה היה נספר כשריפה ומנפח את הקצב לתמיד. ⚠️ <code>resets_at</code> חוזר עם רעש במיקרו-שניות (אותו חלון בדיוק חוזר כ-<code dir="ltr">…59.715019</code> בקריאה אחת וכ-<code dir="ltr">…59.714992</code> בבאה), אז מזהה החלון מעוגל לדקה לפני כל השוואה</li>
+<li><b>ואנתרופיק גם מאפסים את המונה השבועי באמצע חלון</b>, בלי לגעת ב-<code>resets_at</code> (נצפה 04.09.2026, 48% ← 0%). זה איפוס אמיתי ולא תיקון, והשניים דורשים טיפול הפוך: תיקון נבלע, איפוס סוגר מקטע כך שהשריפה שלפניו נשארת בקצב. הם נבדלים בצורה - איפוס חוזר לאפס מקריאה גבוהה משמעותית, תיקון הוא תיקון חלקי</li>
 </ul>
 
 </div>
@@ -249,13 +251,15 @@ The same 14%, both ways:
 
 The naive reading tells you to relax at breakfast while nothing has changed — you did not work and you did not earn quota, time simply passed. You wake up, see orange, and keep the same pace straight into the wall.
 
-So the rate here is measured **per hour of work**, not per hour of clock. The extension appends a sample on every refresh to a small file (`<tmp>/claude/statusline-usage-history.jsonl`) and recovers actual working hours from it: an interval counts as work only if weekly utilization moved during it. A gap nobody sampled is not counted as work.
+So the rate here is measured **per hour of work**, not per hour of clock. The extension appends a sample on every refresh to a small file (`<tmp>/claude/statusline-usage-history.jsonl`) and recovers actual working hours from it. A gap nobody sampled is not counted as work.
 
-Three consequences:
+Five consequences:
 
+- **The moment the counter ticks is not the moment the work happened.** Utilization is reported as a whole percent, so a tick is a quantization event. Crediting only the poll interval that ends on one measures *(number of 1% steps) × (poll interval)* — a quantity your actual hours never enter, and one that gets *smaller* the faster you poll. So a tick credits the time since the **previous tick**, bridging the polls in between. The five-hour figure is the finer sensor by an order of magnitude (~460 ticks a week against the weekly figure's ~60), so either counter moving marks the interval as work.
 - **Headless work counts too.** `usage-poll.cjs` writes to the same file — otherwise every terminal or chat-bridge session would look like idle time and the pace would read far too calm.
-- **Early in the week the estimate leans on the previous week**, handing over gradually to the current week's data, so the number does not swing on a two-hour denominator.
-- **The API can revise the weekly figure downward mid-window** (observed live 2026-09-01: 6% → 2% during continuous work, with `resets_at` unchanged). So every sample also carries its window id, and burn is measured as the net change inside each window — otherwise such a correction would be counted as burn and inflate the rate permanently.
+- **Early in the week the estimate leans on the previous week**, handing over gradually to the current week's data, so the number does not swing on a two-hour denominator. A rate is only measured over a span covering a full day/night cycle, and the working share of the clock only over three days — that share is exactly your day/night/day-off rhythm, and a single busy day claims you work 44% of every week.
+- **The API can revise the weekly figure downward mid-window** (observed live 2026-09-01: 6% → 2% during continuous work, with `resets_at` unchanged). So every sample also carries its window id, and burn is measured as the net change inside each window — otherwise such a correction would be counted as burn and inflate the rate permanently. ⚠️ `resets_at` comes back with microsecond noise (the same window is `…59.715019` on one call and `…59.714992` on the next), so the window id is bucketed to the minute before any comparison.
+- **And Anthropic also zeroes the weekly counter mid-window**, leaving `resets_at` untouched (observed 2026-09-04: 48% → 0%). That is a real reset, not a revision, and the two need opposite handling: a revision is absorbed, a reset closes the segment so the burn before it stays in the rate. They are distinguishable by shape — a reset returns to zero from a materially higher reading, a revision is a partial correction.
 
 </details>
 
