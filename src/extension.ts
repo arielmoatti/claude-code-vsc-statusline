@@ -225,7 +225,7 @@ async function updateRateLimitItems(show: boolean) {
     '#3dc9b0', '#e8ab3a', '#f14c4c');
   if (wdPct >= 50) {
     updateLimitItem(wdItem, '7d', wdPct, wd?.resets_at ?? wd?.reset_at,
-      '#b4a0ff', '#d4a0ff', '#f14c4c');
+      '#b4a0ff', '#d4a0ff', '#f14c4c', true);
   } else {
     wdItem.hide();
   }
@@ -279,16 +279,25 @@ function updatePaceItem(usage: UsageData) {
 
 
 function updateLimitItem(item: vscode.StatusBarItem, label: string, pct: number,
-  resetAt: string | undefined, colorLow: string, colorMid: string, colorHigh: string) {
+  resetAt: string | undefined, colorLow: string, colorMid: string, colorHigh: string,
+  withDay = false) {
   const bar = batteryBar(pct);
-  // Clock time only when reset is within 24h — past that, "at 12:00"
-  // is noise because it doesn't say which day.
   let resetStr = '';
   if (resetAt) {
     const msUntil = new Date(resetAt).getTime() - Date.now();
-    const within24h = msUntil > 0 && msUntil < 24 * 60 * 60 * 1000;
-    const clock = within24h ? ` (${fmtClockTime(resetAt)})` : '';
-    resetStr = ` ⟳${fmtResetTime(resetAt).replace('in ', '')}${clock}`;
+    if (withDay) {
+      // Weekly: the day+clock in parentheses carries the precision,
+      // so the countdown only needs a coarse unit (floored, never overstates).
+      resetStr = msUntil > 0
+        ? ` ⟳${fmtCoarseDuration(Math.floor(msUntil / 60_000))} (${fmtDayClock(resetAt)})`
+        : ' ⟳syncing';
+    } else {
+      // Clock time only when reset is within 24h — past that, "at 12:00"
+      // is noise because it doesn't say which day.
+      const within24h = msUntil > 0 && msUntil < 24 * 60 * 60 * 1000;
+      const clock = within24h ? ` (${fmtClockTime(resetAt)})` : '';
+      resetStr = ` ⟳${fmtResetTime(resetAt).replace('in ', '')}${clock}`;
+    }
   }
 
   // Near-reset grace: if the cap is minutes away, downgrade red → orange.
@@ -687,6 +696,22 @@ function fmtClockTime(iso: string): string {
     const d = new Date(iso);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   } catch { return ''; }
+}
+
+// 2d / 21h / 42m — one unit, floored.
+function fmtCoarseDuration(mins: number): string {
+  if (mins >= 24 * 60) { return `${Math.floor(mins / (24 * 60))}d`; }
+  if (mins >= 60) { return `${Math.floor(mins / 60)}h`; }
+  return `${mins}m`;
+}
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// "Tue 08:00" — local day name, zero-padded clock.
+function fmtDayClock(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) { return ''; }
+  return `${DAY_NAMES[d.getDay()]} ${fmtClockTime(iso)}`;
 }
 
 // ── HTTP helpers ──

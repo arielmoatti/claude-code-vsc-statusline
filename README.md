@@ -142,11 +142,12 @@ node scripts/usage-poll.cjs --read   # הדפסת ה-cache כמו שהוא, בל
 
 ### שימוש 7 ימים
 
-מוצג **רק מעל 50%**: `7d | 62% █████░░░ ⟳5d 13h`.
+מוצג **רק מעל 50%**: `7d | 62% █████░░░ ⟳5d (Mon 08:00)`.
 
 <ul dir="rtl">
 <li>מתחת ל-50% לא מציק — פשוט לא נראה</li>
-<li>countdown מתאים את עצמו: ימים+שעות, שעות+דקות, או דקות בלבד — תמיד 2 יחידות מידע מרביות</li>
+<li>countdown ביחידה אחת, מעוגל כלפי מטה: ימים (<code>5d</code>), מתחת ליממה שעות (<code>21h</code>), מתחת לשעה דקות (<code>42m</code>)</li>
+<li>בסוגריים תמיד היום והשעה של האיפוס, כך שהזמן המדויק לא הולך לאיבוד</li>
 </ul>
 
 ---
@@ -332,10 +333,11 @@ Always shown (when logged in): `5h | 47% ████░░░░ ⟳2h 05m (17:
 
 ### 7-day usage
 
-Shown **only above 50%**: `7d | 62% █████░░░ ⟳5d 13h`.
+Shown **only above 50%**: `7d | 62% █████░░░ ⟳5d (Mon 08:00)`.
 
 - Below 50%, invisible — out of your way.
-- Countdown adapts to scale: days+hours, hours+minutes, or minutes-only — always up to 2 units.
+- Countdown in a single unit, floored: days (`5d`), hours under a day (`21h`), minutes under an hour (`42m`).
+- The reset day and clock time are always in parentheses, so the exact moment is never lost.
 
 ---
 
