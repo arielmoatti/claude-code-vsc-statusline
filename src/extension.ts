@@ -14,10 +14,18 @@ interface ExtraUsage {
   monthly_limit?: number;
 }
 
+interface LimitRow {
+  kind?: string;   // 'session' | 'weekly_all' | 'weekly_scoped' | ...
+  group?: string;
+  percent?: number;
+  resets_at?: string;
+}
+
 interface UsageData {
-  five_hour?: { utilization: number; reset_at?: string; resets_at?: string };
-  seven_day?: { utilization: number; reset_at?: string; resets_at?: string };
+  five_hour?: { utilization: number; reset_at?: string; resets_at?: string } | null;
+  seven_day?: { utilization: number; reset_at?: string; resets_at?: string } | null;
   extra_usage?: ExtraUsage;
+  limits?: LimitRow[];
 }
 
 interface UsageResult {
@@ -206,14 +214,17 @@ async function updateRateLimitItems(show: boolean) {
 
   const fh = usage.five_hour;
   const wd = usage.seven_day;
+  const session = hasSessionLimit(usage);
 
   // Activity-adaptive polling: a rise in utilization triggers a burst of faster
-  // polls. Only the 5h quota triggers this — 7d barely moves on a single-session
-  // timescale. Never fast-poll when a backoff window is active (the scheduler
+  // polls. The 5h quota is the trigger when the plan has one — 7d barely moves
+  // on a single-session timescale — and the weekly figure is all there is when
+  // it doesn't. Never fast-poll when a backoff window is active (the scheduler
   // checks shared state before each tick).
   const fhPct = Math.round(fh?.utilization ?? 0);
   const wdPct = Math.round(wd?.utilization ?? 0);
-  if (prevUtilFiveHour !== null && fhPct > prevUtilFiveHour) {
+  const prevTrigger = session ? prevUtilFiveHour : prevUtilSevenDay;
+  if (prevTrigger !== null && (session ? fhPct : wdPct) > prevTrigger) {
     fastPollsRemaining = POLL_FAST_EXTRA;
   } else if (fastPollsRemaining > 0) {
     fastPollsRemaining -= 1;
@@ -221,9 +232,15 @@ async function updateRateLimitItems(show: boolean) {
   prevUtilFiveHour = fhPct;
   prevUtilSevenDay = wdPct;
 
-  updateLimitItem(fhItem, '5h', fhPct, fh?.resets_at ?? fh?.reset_at,
-    '#3dc9b0', '#e8ab3a', '#f14c4c');
-  if (wdPct >= 50) {
+  // No session limit (verified Ultra): a permanent "5h | 0%" would be noise,
+  // and the weekly bar is the only quota there is, so it shows from the first percent.
+  if (session) {
+    updateLimitItem(fhItem, '5h', fhPct, fh?.resets_at ?? fh?.reset_at,
+      '#3dc9b0', '#e8ab3a', '#f14c4c');
+  } else {
+    fhItem.hide();
+  }
+  if (!session || wdPct >= 50) {
     updateLimitItem(wdItem, '7d', wdPct, wd?.resets_at ?? wd?.reset_at,
       '#b4a0ff', '#d4a0ff', '#f14c4c', true);
   } else {
@@ -398,13 +415,26 @@ function applyFakeOverrides(data: UsageData | null): UsageData | null {
   const overrides = vscode.workspace.getConfiguration('claudeStatusline').get<Record<string, unknown> | null>('_fakeOverrides', null);
   if (!overrides || typeof overrides !== 'object') { return data; }
   const merged: UsageData = { ...data };
-  for (const key of ['five_hour', 'seven_day', 'extra_usage'] as const) {
+  // null and arrays replace the field outright, so a plan without a session
+  // limit can be simulated with { "five_hour": null, "limits": [] }.
+  for (const key of ['five_hour', 'seven_day', 'extra_usage', 'limits'] as const) {
+    if (!(key in overrides)) { continue; }
     const val = overrides[key];
-    if (val && typeof val === 'object') {
-      (merged as Record<string, unknown>)[key] = { ...(data[key] ?? {}), ...(val as object) };
+    if (val === null || Array.isArray(val)) {
+      (merged as Record<string, unknown>)[key] = val;
+    } else if (typeof val === 'object') {
+      (merged as Record<string, unknown>)[key] = { ...((data[key] as object | null | undefined) ?? {}), ...(val as object) };
     }
   }
   return merged;
+}
+
+// Verified Ultra accounts have no 5-hour limit: five_hour comes back null and
+// limits[] carries no session row. On Pro/Max an idle window is still an object
+// (0%, no resets_at), so this reads the plan from the data, not from its name,
+// and follows along if a session limit ever returns.
+function hasSessionLimit(usage: UsageData): boolean {
+  return !!usage.five_hour || (usage.limits ?? []).some(l => l?.kind === 'session');
 }
 
 // ── Usage fetch ──

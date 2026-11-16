@@ -120,10 +120,16 @@ function recordHistory(state) {
 function summarize(state) {
   if (!state || !state.data) return 'no usage data in cache';
   const d = state.data;
-  const weekly = (d.limits || []).filter(l => l.group === 'weekly').map(l => l.percent);
-  const weeklyMax = Math.max(d.seven_day.utilization, ...(weekly.length ? weekly : [0]));
+  const weekly = (d.limits || []).filter(l => l && l.group === 'weekly').map(l => l.percent);
+  const weeklyMax = Math.max((d.seven_day && d.seven_day.utilization) || 0, ...(weekly.length ? weekly : [0]));
   const ageS = Math.round((Date.now() - state.fetchedAt) / 1000);
-  return `5h=${d.five_hour.utilization}% (reset ${d.five_hour.resets_at}) | weekly(max)=${weeklyMax}% | age=${ageS}s`;
+  // Verified Ultra accounts have no 5h limit: five_hour is null and limits[] has no
+  // session row. On Pro/Max an idle window is still an object (0%, resets_at null).
+  const session = (d.limits || []).find(l => l && l.kind === 'session');
+  const fiveHour = d.five_hour
+    ? `5h=${d.five_hour.utilization}% (reset ${d.five_hour.resets_at})`
+    : session ? `5h=${session.percent}% (reset ${session.resets_at})` : '5h=none (no 5h limit on this plan, weekly only)';
+  return `${fiveHour} | weekly(max)=${weeklyMax}% | age=${ageS}s`;
 }
 
 function fetchUsage(token) {

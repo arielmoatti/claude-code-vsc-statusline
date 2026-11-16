@@ -136,6 +136,7 @@ node scripts/usage-poll.cjs --read   # הדפסת ה-cache כמו שהוא, בל
 <li>צבעים: ירוק (<50%), כתום (50-79%), אדום (≥80%)</li>
 <li><b>grace בסמוך לאיפוס:</b> כשנשארו פחות מ-15 דקות עד האיפוס, אדום → כתום. לא צריך להיכנס לפאניקה על 85% ב-10 דקות לפני reset</li>
 <li>שעת האיפוס בסוגריים מוצגת רק כשפחות מ-24 שעות עד האיפוס (אחרת זה סתם רעש — "13:00" לא אומר איזה יום)</li>
+<li><b>מנוי בלי חלון 5 שעות</b> (חשבון Ultra מאומת): הפריט לא מוצג בכלל. הזיהוי הוא לפי מה שהשרת מחזיר ולא לפי שם המנוי, אז אם החלון יחזור, גם הפריט יחזור</li>
 </ul>
 
 ---
@@ -146,6 +147,7 @@ node scripts/usage-poll.cjs --read   # הדפסת ה-cache כמו שהוא, בל
 
 <ul dir="rtl">
 <li>מתחת ל-50% לא מציק — פשוט לא נראה</li>
+<li><b>במנוי בלי חלון 5 שעות</b> הוא מוצג תמיד, מהאחוז הראשון, כי זו המכסה היחידה שיש</li>
 <li>countdown ביחידה אחת, מעוגל כלפי מטה: ימים (<code>5d</code>), מתחת ליממה שעות (<code>21h</code>), מתחת לשעה דקות (<code>42m</code>)</li>
 <li>בסוגריים תמיד היום והשעה של האיפוס, כך שהזמן המדויק לא הולך לאיבוד</li>
 </ul>
@@ -328,6 +330,7 @@ Always shown (when logged in): `5h | 47% ████░░░░ ⟳2h 05m (17:
 - Colors: green (<50%), orange (50-79%), red (≥80%)
 - **Near-reset grace:** when less than 15 min remains before reset, red → orange. No panic over 85% at 10 minutes to go.
 - The clock time in parentheses appears only when less than 24h to reset (otherwise it's noise — "13:00" doesn't say which day).
+- **Plans without a 5-hour limit** (verified Ultra accounts): the item is not shown at all. Detection reads what the server returns, not the plan name, so if the window ever comes back, so does the item.
 
 ---
 
@@ -336,6 +339,7 @@ Always shown (when logged in): `5h | 47% ████░░░░ ⟳2h 05m (17:
 Shown **only above 50%**: `7d | 62% █████░░░ ⟳5d (Mon 08:00)`.
 
 - Below 50%, invisible — out of your way.
+- **On a plan without a 5-hour limit** it is always shown, from the first percent, since it is the only quota there is.
 - Countdown in a single unit, floored: days (`5d`), hours under a day (`21h`), minutes under an hour (`42m`).
 - The reset day and clock time are always in parentheses, so the exact moment is never lost.
 

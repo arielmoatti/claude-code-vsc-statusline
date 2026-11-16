@@ -50,16 +50,16 @@ It fetches `GET https://api.anthropic.com/api/oauth/usage` with the user's own C
 
 | Field | Meaning |
 |---|---|
-| `data.five_hour.utilization` | 5-hour window, percent (integer). The main throttle. |
+| `data.five_hour.utilization` | 5-hour window, percent (integer). The main throttle. **`five_hour` is `null` on a plan without a 5h limit** - see weekly-only mode below. |
 | `data.five_hour.resets_at` | ISO timestamp (UTC) of the next 5h reset. |
 | `data.seven_day.utilization` | Weekly all-models percent. |
-| `data.limits[]` | Includes `kind:"weekly_scoped"` - a per-model weekly cap that can run HIGHER than `seven_day`. Guard on the **max of all `group:"weekly"` entries**. |
+| `data.limits[]` | Includes `kind:"weekly_scoped"` - a per-model weekly cap that can run HIGHER than `seven_day`. Guard on the **max of all `group:"weekly"` entries**. A `kind:"session"` row means the plan has a 5h limit. |
 | `fetchedAt` | Epoch ms of last refresh. Older than ≈5 min = stale - re-read once before acting; still frozen = the sensor is down, tell the user. |
 
 Read snippet:
 
 ```bash
-node -e "const p=require('path').join(require('os').tmpdir(),'claude','statusline-usage-cache.json'); const c=require(p); const d=c.data; const w=Math.max(d.seven_day.utilization, ...(d.limits||[]).filter(l=>l.group==='weekly').map(l=>l.percent)); console.log('5h='+d.five_hour.utilization+'% (reset '+d.five_hour.resets_at+') | weekly(max)='+w+'% | age='+Math.round((Date.now()-c.fetchedAt)/1000)+'s')"
+node -e "const p=require('path').join(require('os').tmpdir(),'claude','statusline-usage-cache.json'); const c=require(p); const d=c.data; const fh=d.five_hour; const s=fh||(d.limits||[]).some(l=>l.kind==='session'); const w=Math.max(d.seven_day?d.seven_day.utilization:0, ...(d.limits||[]).filter(l=>l.group==='weekly').map(l=>l.percent)); console.log((fh?'5h='+fh.utilization+'% (reset '+fh.resets_at+')':s?'5h=session row only, see limits[]':'5h=none (no 5h limit, weekly only)')+' | weekly(max)='+w+'% | age='+Math.round((Date.now()-c.fetchedAt)/1000)+'s')"
 ```
 
 ## Configuration (set at install; user can override per-run)
@@ -70,7 +70,8 @@ node -e "const p=require('path').join(require('os').tmpdir(),'claude','statuslin
 | STOP TRIGGER | CAP − 10 | The reading at which to actually TaskStop - one worst-case heartbeat of burn below CAP (see the math). |
 | HEARTBEAT (hot) | 150s | Sampling interval while parallel high-effort agents run. |
 | HEARTBEAT (cool) | 240-600s | Interval once only light/serial agents remain. |
-| WEEKLY STOP | 85% | Secondary guard (max of all weekly entries) - stop everything, don't re-arm. |
+| WEEKLY STOP | 85% | Secondary guard (max of all weekly entries) - stop everything, don't re-arm. In weekly-only mode it is the primary one. |
+| EASE MARGIN | 10 points | Weekly-only mode: how far the weekly figure may run ahead of the share of the week already gone before the work eases off. |
 | BACKSTOP | 12 shifts | Runaway guard, independent of quota - a hard wall-clock / shift ceiling so a benign loop that never trips CAP (e.g. lots of free local compute) can't run forever. For a bounded job the user names a tighter cap ("only 3 shifts", "until 08:00"). |
 
 If the user names other numbers in the moment ("stop at 60"), those win for that run. **Only CAP / BACKSTOP are meant to move** - the HEARTBEAT and the CAP−10 trigger gap encode the measured burn-rate (see the math) and shouldn't be re-tuned casually; a wrong value silently breaks the headroom guarantee.
@@ -80,6 +81,16 @@ If the user names other numbers in the moment ("stop at 60"), those win for that
 - **Worst-case landing ≈ STOP TRIGGER + (burn rate per minute × heartbeat in minutes).** A fleet of ≈9 parallel max-effort agents burns ≈4.5%/min at peak - so a 150s heartbeat can move ≈11% between samples. That is why the trigger sits 10 points under CAP, and why the two knobs are COUPLED: widen the heartbeat and you must lower the trigger accordingly.
 - **Why 150s:** the sensor itself refreshes every ≈120s ±25% jitter (up to ≈150s). Sampling faster just re-reads the same cached value and burns quota on the wakeups themselves; sampling at 5+ minutes can miss a 20%+ jump. 150s is the sweet spot: every wakeup meets a fresh sample. (If the user changed the extension's `refreshInterval`, scale the heartbeat with it.)
 
+### Plans without a 5-hour limit - weekly-only mode
+
+Verified Ultra accounts have no 5-hour limit, only the weekly ones ([Anthropic: What is the Ultra plan?](https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan)). The cache then carries `five_hour: null`, and `limits[]` has no `kind:"session"` row. On Pro/Max an idle window is still an object (0%, `resets_at: null`), so the two never look alike.
+
+- **Detect it from the data on every read, never from the plan name.** An Ultra account that isn't verified yet does have a 5h window, the user may switch accounts mid-week, and plan rules change. Weekly-only = `five_hour` is null **and** there is no `kind:"session"` row.
+- **The weekly figure becomes the throttle.** CAP / STOP TRIGGER and the 5h cooldown don't apply: no 5h reset is coming to rescue the run.
+- **Ease-off gate (pace, not a wall):** compare weekly(max) with the share of the week already gone, `elapsed% = 100 × (1 − (weekly resets_at − now) / 7 days)`. More than EASE MARGIN ahead → drop the next phase's agent effort one tier and cut the parallel fan-out; on pace or behind → carry on. A 7-day budget has no rescue two hours away, so the time to slow down is when the pace runs hot, not at 95%.
+- **Hard stop:** weekly(max) >= WEEKLY STOP → TaskStop, log, don't re-arm. Waiting out a weekly reset takes days, not a shift: report and stop.
+- **Heartbeat:** the weekly percent moves far slower than the 5h one, so the cool heartbeat (240-600s) is enough unless consecutive readings show it climbing fast.
+
 ## Execution - guard mode
 
 1. Launch the heavy task; record its **task ID + runId** (Workflow returns both).
@@ -87,6 +98,7 @@ If the user names other numbers in the moment ("stop at 60"), those win for that
 3. Each firing - read the cache, branch, end turn:
    - **five_hour >= STOP TRIGGER** (primary) → TaskStop, log the runId, arm ONE wakeup for **`resets_at` + ≈2 min** (cap 3600s - longer than that, re-check on firing). The buffer exists because the sensor's cache can lag the reset by one poll cycle. On firing, **verify the reset in the DATA, not the clock**: `five_hour` must actually read low (< 30). Still high → short re-arm (60-90s), never launch blind. Verified fresh → resume: `Workflow({scriptPath, resumeFromRunId})`.
    - **weekly(max) >= WEEKLY STOP** → TaskStop, log, do NOT re-arm. Done until the user returns.
+   - **Weekly-only mode** (no 5h limit, see above) → skip the five_hour branch; apply the ease-off gate and WEEKLY STOP.
    - **Task finished** (artifact exists / task notification arrived) → stop monitoring, report.
    - **Task stalled / orphaned** (liveness - see below): not finished, but its progress artifact hasn't advanced for two consecutive firings → treat as dead. TaskStop, log, alert the user. Do NOT re-arm into a corpse.
    - **Backstop reached** (shift count or wall-clock cap) → TaskStop, log, alert the user with a brief. Runaway guard, independent of quota.
@@ -124,7 +136,9 @@ Read the cache once, report, done. No wakeups. Format:
 
 > **5h:** 46% (resets 17:29 UTC) | **weekly:** 20% | **weekly-scoped:** 31%
 
-Show the scoped weekly only when it differs from the all-models number.
+Show the scoped weekly only when it differs from the all-models number. On a plan without a 5h limit:
+
+> **5h:** none (weekly only) | **weekly:** 2% (resets Sat 16:00), 15% of the week gone
 
 ## ⛔ Hard rules
 
